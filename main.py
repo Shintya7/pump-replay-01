@@ -8,8 +8,8 @@ clearly ahead of sell volume over the last few minutes, and a price that has
 risen a healthy amount without going parabolic. Size is a fraction of the
 10 SOL bankroll scaled by signal strength and hard-capped by the harness
 size cap (1% of real reserves), free cash and a per-coin cost ceiling.
-Winners get one pyramid add on confirmed strength; a position is cut on a
-stop-loss, trailed once it is well in profit, half-sold into a big spike,
+A position is cut on a stop-loss, trailed once it is well in profit,
+half-sold into a spike,
 and time-stopped so the five position slots keep turning over (the
 guardrails want round trips on at least 20 distinct coins). Everything is
 decided from slot numbers and curve reserves in the batch stream: no clock,
@@ -27,32 +27,31 @@ import makefun_bot  # noqa: E402
 SOL = makefun_bot.LAMPORTS_PER_SOL
 
 # --- entry filters -----------------------------------------------------------
-MIN_REAL_QUOTE = 6 * SOL          # curve must hold real SOL: exit liquidity exists
-MAX_REAL_QUOTE = 78 * SOL         # stay clear of graduation / completion
-MIN_TRADES = 10                   # tape must show a crowd, not one wallet
+MIN_REAL_QUOTE = 10 * SOL         # curve must hold real SOL: exit liquidity exists
+MAX_REAL_QUOTE = 40 * SOL         # mid-curve only: avoid late/graduation churn
+MIN_TRADES = 6                    # tape must show a crowd, not one wallet
 MIN_BUYERS = 5                    # distinct buyers in the recent window
-MIN_BUY_SHARE = 0.60              # buy volume share of recent volume
-MIN_MOMENTUM = 0.06               # price up at least 6% over the lookback
-MAX_MOMENTUM = 1.60               # ...but not already vertical (chasing tops)
-LOOKBACK_SLOTS = 375              # ~2.5 minutes of slots for the momentum read
-WINDOW_SLOTS = 750                # ~5 minutes for volume / buyer windows
-COOLDOWN_SLOTS = 1500             # no re-entry on a coin we just exited
+MIN_BUY_SHARE = 0.65              # buy volume share of recent volume
+MIN_MOMENTUM = 0.04               # price up at least 4% over the lookback
+MAX_MOMENTUM = 0.50               # ...but not already vertical (chasing tops)
+LOOKBACK_SLOTS = 75               # ~30 seconds of slots for the momentum read
+WINDOW_SLOTS = 300                # ~2 minutes for volume / buyer windows
+COOLDOWN_SLOTS = 100000           # one shot per coin per window: no revenge re-entry
 MAX_COIN_AGE_SLOTS = 27000        # ignore stale coins created long ago
 
 # --- sizing / risk -----------------------------------------------------------
-BASE_STAKE = SOL // 2             # 0.50 SOL before signal scaling
+BASE_STAKE = SOL // 4             # 0.25 SOL before signal scaling; the 1%-of-reserve cap usually binds
 MAX_COIN_COST = 14 * SOL // 10    # 1.4 SOL total cost ceiling per coin
 MIN_ORDER = SOL // 50             # 0.02 SOL: below this fees eat the trade
-STOP_LOSS = -0.20                 # cut at -20% versus average cost
-TRAIL_ARM = 0.30                  # trailing stop arms at +30%
-TRAIL_GIVEBACK = 0.16             # ...and exits 16% below the peak price
-SPIKE_TAKE = 0.85                 # sell half into a +85% spike
-PYRAMID_AT = 0.18                 # add once when up 18% with flow intact
-MAX_HOLD_SLOTS = 6750             # ~45 min hard time stop
-SOFT_HOLD_SLOTS = 3375            # ~22 min: leave if it has not worked
+STOP_LOSS = -0.12                 # cut at -12% versus average cost
+TRAIL_ARM = 0.20                  # trailing stop arms at +20%
+TRAIL_GIVEBACK = 0.10             # ...and exits 10% below the peak price
+SPIKE_TAKE = 0.30                 # sell half into a +30% spike
+MAX_HOLD_SLOTS = 2500             # ~17 min hard time stop
+SOFT_HOLD_SLOTS = 750             # ~5 min: leave if it has not worked
 STALE_SLOTS = 900                 # no tape for ~6 min while held: leave
-BUY_SLIPPAGE_BPS = 700
-SELL_SLIPPAGE_BPS = 900
+BUY_SLIPPAGE_BPS = 1500
+SELL_SLIPPAGE_BPS = 2000
 
 
 class Coin:
@@ -77,7 +76,6 @@ class Bot:
         self.first_slot = None
         self.entry_slot = {}      # mint -> slot we first bought it
         self.peak_seen = {}       # mint -> highest price while held
-        self.adds = {}            # mint -> pyramid adds already used
         self.halved = set()       # mints that already took spike profit
         self.exited_at = {}       # mint -> slot of last full exit
         self.round_trips = set()  # mints bought and later fully sold
@@ -245,7 +243,6 @@ class Bot:
                     self.round_trips.add(mint)
                 self.entry_slot.pop(mint, None)
                 self.peak_seen.pop(mint, None)
-                self.adds.pop(mint, None)
                 self.halved.discard(mint)
         return orders
 
@@ -310,39 +307,6 @@ class Bot:
 
         late = (self.elapsed_fraction(slot) > 0.65
                 and len(self.round_trips) + len(state.positions) < 20)
-
-        # Pyramid adds on held winners come before fresh entries.
-        for mint in sorted(state.positions):
-            if len(orders) >= budget or mint in pending_mints:
-                continue
-            if self.adds.get(mint, 0) >= 1:
-                continue
-            holding = state.positions[mint]
-            if holding.cost_lamports >= MAX_COIN_COST:
-                continue
-            curve = state.curves.get(mint)
-            coin = self.coins.get(mint)
-            if curve is None or coin is None or curve.complete:
-                continue
-            if curve.virtual_token_reserves <= 0:
-                continue
-            price = curve.virtual_quote_reserves / curve.virtual_token_reserves
-            avg_cost = holding.cost_lamports / holding.token_amount if holding.token_amount else 0
-            if avg_cost <= 0 or price / avg_cost - 1.0 < PYRAMID_AT:
-                continue
-            _, _, buyers, share = self.flow_stats(coin)
-            if share < 0.58 or buyers < MIN_BUYERS:
-                continue
-            amount = min(state.max_buy_lamports(mint),
-                         BASE_STAKE // 2,
-                         MAX_COIN_COST - holding.cost_lamports,
-                         free_cash - tx_fee)
-            if amount < MIN_ORDER:
-                continue
-            orders.append({"side": "buy", "mint": mint, "quote_lamports": int(amount),
-                           "max_slippage_bps": BUY_SLIPPAGE_BPS})
-            self.adds[mint] = self.adds.get(mint, 0) + 1
-            free_cash -= int(amount) + tx_fee
 
         scored = []
         for mint in traded:

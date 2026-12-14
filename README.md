@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750/Shintya7/pump-replay-01/rank.svg)](https://make.fun/bounty/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750)
 [![reward](https://make.fun/badge/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750/Shintya7/pump-replay-01/reward.svg)](https://make.fun/bounty/u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750?utm_source=github&utm_medium=readme&utm_campaign=u-bryanphan-pump-fun-6h-free-paper-replay-top-c7a42750)
 
-A deterministic selective-momentum paper-trading bot for make.fun's pump.fun 6h replay: it only buys liquid bonding-curve coins with several distinct buyers, buy-volume dominance and healthy (non-parabolic) momentum, sizes by signal strength under the harness caps, pyramids once into confirmed winners, and exits on stop-loss, trailing stop, spike take-profit or time stop so its five position slots keep turning over.
+A deterministic selective-momentum paper-trading bot for make.fun's pump.fun 6h replay: it only buys liquid bonding-curve coins with several distinct buyers, buy-volume dominance and healthy (non-parabolic) momentum, sizes by signal strength under the harness caps, and exits on stop-loss, trailing stop, spike take-profit or time stop so its five position slots keep turning over.
 
 ## Run it
 
